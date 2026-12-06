@@ -3,7 +3,7 @@
 // view is scaled to fit the window. Flat shapes and canvas text: HUD with
 // health, money, wanted stars and a live minimap, plus title / pause /
 // game-over panels. Nothing here loads a file or touches the network.
-import { VIEW, WORLD, ROADS_X, ROADS_Y, ROAD_WIDTH, FONT, PALETTE, DISTRICTS } from './config.js';
+import { VIEW, WORLD, ROADS_X, ROADS_Y, ROAD_WIDTH, FONT, PALETTE, DISTRICTS, TOWN_ROADS_X, TOWN_ROADS_Y, FRONTIER_ROADS, RIVER } from './config.js';
 
 export const SCREEN_TITLE = 'title';
 export const SCREEN_PLAY = 'play';
@@ -47,33 +47,74 @@ export function createRenderer(canvas) {
   }
 
   function drawCity(state, camX, camY) {
-    // Ground: grass, then the beach and water along the south edge.
+    // Ground: grass, then the new regions on top — desert east of the river,
+    // pine-forest floor in the south-west, beach and water at the south edge.
     context.fillStyle = PALETTE.grass;
     context.fillRect(camX - 40, camY - 40, VIEW.width + 80, VIEW.height + 80);
+    context.fillStyle = PALETTE.desert;
+    context.fillRect(RIVER.x1, 0, WORLD.width - RIVER.x1, 2400);
+    context.fillStyle = PALETTE.forestFloor;
+    context.fillRect(0, 3500, 1600, 1200);
     context.fillStyle = PALETTE.sand;
-    context.fillRect(0, 2280, WORLD.width, 120);
+    context.fillRect(0, 4680, WORLD.width, 120);
     context.fillStyle = PALETTE.water;
-    context.fillRect(0, 2360, WORLD.width, 40);
+    context.fillRect(0, 4760, WORLD.width, 40);
+    // The river, full height, with road bridges over it. Each bridge reaches
+    // west to the nearest paved road so it reads as a real crossing.
+    context.fillRect(RIVER.x0, 0, RIVER.x1 - RIVER.x0, WORLD.height);
+    context.fillStyle = PALETTE.road;
+    const bridgeWest = [3000, 2800];
+    RIVER.bridges.forEach((b, i) => {
+      context.fillRect(bridgeWest[i], b.y0, RIVER.x1 + 120 - bridgeWest[i], b.y1 - b.y0);
+    });
     // Park block.
     context.fillStyle = PALETTE.park;
     context.fillRect(1448, 1048, 304, 304);
-    // Roads.
+    // City roads, bounded by the river and the old city edge.
     context.fillStyle = PALETTE.road;
-    for (const rx of ROADS_X) context.fillRect(rx - ROAD_WIDTH / 2, 0, ROAD_WIDTH, WORLD.height);
-    for (const ry of ROADS_Y) context.fillRect(0, ry - ROAD_WIDTH / 2, WORLD.width, ROAD_WIDTH);
-    // Lane dashes.
+    for (const rx of ROADS_X) context.fillRect(rx - ROAD_WIDTH / 2, 0, ROAD_WIDTH, 2400);
+    for (const ry of ROADS_Y) context.fillRect(0, ry - ROAD_WIDTH / 2, RIVER.x0, ROAD_WIDTH);
+    // Frontier Town roads.
+    for (const rx of TOWN_ROADS_X) context.fillRect(rx - ROAD_WIDTH / 2, 2400, ROAD_WIDTH, 2400);
+    for (const ry of TOWN_ROADS_Y) context.fillRect(0, ry - ROAD_WIDTH / 2, RIVER.x0, ROAD_WIDTH);
+    // Dirt roads out east.
+    context.fillStyle = PALETTE.dirt;
+    context.fillRect(FRONTIER_ROADS.horizontal.x0, FRONTIER_ROADS.horizontal.y - 40, FRONTIER_ROADS.horizontal.x1 - FRONTIER_ROADS.horizontal.x0, 80);
+    context.fillRect(FRONTIER_ROADS.vertical.x - 40, FRONTIER_ROADS.vertical.y0, 80, FRONTIER_ROADS.vertical.y1 - FRONTIER_ROADS.vertical.y0);
+    // Lane dashes on the paved roads.
     context.fillStyle = PALETTE.lane;
     for (const rx of ROADS_X) {
-      for (let y = 0; y < WORLD.height; y += 80) context.fillRect(rx - 2, y, 4, 36);
+      for (let y = 0; y < 2400; y += 80) context.fillRect(rx - 2, y, 4, 36);
     }
     for (const ry of ROADS_Y) {
-      for (let x = 0; x < WORLD.width; x += 80) context.fillRect(x, ry - 2, 36, 4);
+      for (let x = 0; x < RIVER.x0; x += 80) context.fillRect(x, ry - 2, 36, 4);
     }
-    // Sidewalks.
+    for (const rx of TOWN_ROADS_X) {
+      for (let y = 2400; y < WORLD.height; y += 80) context.fillRect(rx - 2, y, 4, 36);
+    }
+    for (const ry of TOWN_ROADS_Y) {
+      for (let x = 0; x < RIVER.x0; x += 80) context.fillRect(x, ry - 2, 36, 4);
+    }
+    // Sidewalks along the paved roads.
     context.fillStyle = PALETTE.sidewalk;
     for (const rx of ROADS_X) {
-      context.fillRect(rx - ROAD_WIDTH / 2 - 10, 0, 10, WORLD.height);
-      context.fillRect(rx + ROAD_WIDTH / 2, 0, 10, WORLD.height);
+      context.fillRect(rx - ROAD_WIDTH / 2 - 10, 0, 10, 2400);
+      context.fillRect(rx + ROAD_WIDTH / 2, 0, 10, 2400);
+    }
+    for (const rx of TOWN_ROADS_X) {
+      context.fillRect(rx - ROAD_WIDTH / 2 - 10, 2400, 10, 2400);
+      context.fillRect(rx + ROAD_WIDTH / 2, 2400, 10, 2400);
+    }
+    // Hills in the south-east.
+    for (const h of state.hills || []) {
+      context.fillStyle = PALETTE.hill;
+      context.beginPath();
+      context.arc(h.x, h.y, h.r, 0, Math.PI * 2);
+      context.fill();
+      context.fillStyle = 'rgba(255,255,255,0.08)';
+      context.beginPath();
+      context.arc(h.x - h.r * 0.2, h.y - h.r * 0.2, h.r * 0.6, 0, Math.PI * 2);
+      context.fill();
     }
     // Buildings with roofs and windows.
     for (const b of state.buildings) {
@@ -97,6 +138,16 @@ export function createRenderer(canvas) {
       context.arc(t.x - 3, t.y - 3, t.r * 0.6, 0, Math.PI * 2);
       context.fill();
     }
+    // Cacti out in the desert.
+    for (const c of state.cacti || []) {
+      context.fillStyle = PALETTE.cactus;
+      context.fillRect(c.x - 4, c.y - c.r, 8, c.r * 2);
+      context.fillRect(c.x - c.r * 0.7, c.y - c.r * 0.4, 6, 12);
+      context.fillRect(c.x + c.r * 0.7 - 6, c.y - c.r * 0.6, 6, 12);
+    }
+    // Corral fences.
+    context.fillStyle = PALETTE.fence;
+    for (const f of state.fences || []) context.fillRect(f.x, f.y, f.w, f.h);
     // District labels.
     context.font = `bold 26px ${FONT}`;
     context.fillStyle = 'rgba(255,255,255,0.55)';
@@ -125,6 +176,36 @@ export function createRenderer(canvas) {
       context.fillRect(-28, 3, 8, 8);
     }
     context.restore();
+  }
+
+  function drawHorse(horse, riderColor) {
+    context.save();
+    context.translate(horse.x, horse.y);
+    context.rotate(horse.angle);
+    context.fillStyle = 'rgba(0,0,0,0.3)';
+    roundRect(-20, -10, 42, 22, 10);
+    context.fill();
+    context.fillStyle = horse.color;
+    roundRect(-18, -9, 36, 18, 9);
+    context.fill();
+    context.beginPath();
+    context.arc(22, 0, 7, 0, Math.PI * 2);
+    context.fill();
+    context.fillStyle = 'rgba(0,0,0,0.25)';
+    context.fillRect(-14, -12, 6, 4);
+    context.fillRect(-14, 8, 6, 4);
+    context.fillRect(8, -12, 6, 4);
+    context.fillRect(8, 8, 6, 4);
+    context.fillStyle = '#7a4a21';
+    roundRect(-4, -8, 12, 16, 3);
+    context.fill();
+    context.restore();
+    if (riderColor) {
+      context.fillStyle = riderColor;
+      context.beginPath();
+      context.arc(horse.x, horse.y, 6, 0, Math.PI * 2);
+      context.fill();
+    }
   }
 
   function drawPed(ped) {
@@ -179,6 +260,10 @@ export function createRenderer(canvas) {
       context.fillText('$', pickup.x, pickup.y + 5);
     }
     for (const car of state.cars) drawCar(car);
+    for (const horse of state.horses || []) {
+      drawHorse(horse, horse === state.player.horse ? PALETTE.player : null);
+    }
+    if (state.bandit) drawHorse(state.bandit, '#e5534b');
     for (const ped of state.peds) drawPed(ped);
     const p = state.player;
     if (p.onFoot) {
@@ -223,9 +308,21 @@ export function createRenderer(canvas) {
     context.fill();
     context.fillStyle = '#3d7a4a';
     context.fillRect(mx, my, mw, mh);
+    context.fillStyle = '#d9b878';
+    context.fillRect(mx + RIVER.x1 * sx, my, mw - RIVER.x1 * sx, mh / 2);
+    context.fillStyle = '#2b6cb0';
+    context.fillRect(mx + RIVER.x0 * sx, my, (RIVER.x1 - RIVER.x0) * sx, mh);
     context.fillStyle = '#33373d';
-    for (const rx of ROADS_X) context.fillRect(mx + rx * sx - 2, my, 4, mh);
-    for (const ry of ROADS_Y) context.fillRect(mx, my + ry * sy, mw, 4);
+    for (const rx of ROADS_X) context.fillRect(mx + rx * sx - 2, my, 4, mh / 2);
+    for (const ry of ROADS_Y) context.fillRect(mx, my + ry * sy, RIVER.x0 * sx, 4);
+    for (const rx of TOWN_ROADS_X) context.fillRect(mx + rx * sx - 2, my + 2400 * sy, 4, mh / 2);
+    for (const ry of TOWN_ROADS_Y) context.fillRect(mx, my + ry * sy, RIVER.x0 * sx, 4);
+    for (const horse of state.horses || []) {
+      context.fillStyle = '#8a5a2b';
+      context.beginPath();
+      context.arc(mx + horse.x * sx, my + horse.y * sy, 3, 0, Math.PI * 2);
+      context.fill();
+    }
     context.fillStyle = PALETTE.mission;
     if (state.marker) {
       context.beginPath();
@@ -280,8 +377,12 @@ export function createRenderer(canvas) {
       const mph = Math.round(Math.abs(p.car.speed) * 0.12);
       text(`${mph} mph`, VIEW.width - 24, VIEW.height - 24, 30, PALETTE.text, 'right');
       text('E — get out    F — (on foot) shoot', VIEW.width - 24, VIEW.height - 52, 14, PALETTE.muted, 'right');
+    } else if (!p.onFoot && p.horse) {
+      const mph = Math.round(Math.abs(p.speed) * 0.12);
+      text(`${mph} mph`, VIEW.width - 24, VIEW.height - 24, 30, PALETTE.text, 'right');
+      text('E — dismount    Shift — gallop', VIEW.width - 24, VIEW.height - 52, 14, PALETTE.muted, 'right');
     } else {
-      text('WASD — move    Shift — run    E — steal car    F — shoot    Space — punch    P — pause    M — sound', 16, VIEW.height - 16, 14, PALETTE.muted, 'left');
+      text('WASD — move    Shift — run    E — steal car / mount horse    F — shoot    Space — punch    P — pause    M — sound', 16, VIEW.height - 16, 14, PALETTE.muted, 'left');
     }
     if (muted) text('MUTED', VIEW.width - 24, 200, 14, PALETTE.muted, 'right');
     if (state.messageTimer > 0 && state.message) {
@@ -324,16 +425,17 @@ export function createRenderer(canvas) {
       drawPanel('SUNSET BAY', [
         'An original open-world crime game — no Rockstar, no GTA.',
         'Mara Voss, getaway driver, takes jobs from fixer Dana Cole.',
-        'Steal cars, lose the cops, run the jobs, own the bay.',
-        `Missions done: ${missions.completedCount()} / 5    Best cash: $${best}`,
-        'WASD move / drive · E steal car · F shoot · Space punch · P pause',
+        'Steal cars, ride horses, lose the cops, run the jobs, own the bay.',
+        'Now bigger: Frontier Town, Dusty Ranch, the desert and the river.',
+        `Missions done: ${missions.completedCount()} / 9    Best cash: $${best}`,
+        'WASD move / drive / ride · E steal car / mount horse · F shoot · Space punch · P pause',
       ], 'Press Enter or click to start');
       return;
     }
     drawField(state);
     drawHud(state, missions, best, muted);
     if (screen === SCREEN_PAUSED) {
-      drawPanel('Paused', ['The bay will wait for you.', `Cash $${state.money} · Missions ${missions.completedCount()}/5`], 'Press P to resume · R to restart the run');
+      drawPanel('Paused', ['The bay will wait for you.', `Cash $${state.money} · Missions ${missions.completedCount()}/9`], 'Press P to resume · R to restart the run');
     } else if (screen === SCREEN_OVER) {
       drawPanel('Busted', [`Mara is down. Cash kept: $${state.money}.`, 'The cops win this round.'], 'Press Enter to try again');
     }

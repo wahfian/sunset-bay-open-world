@@ -61,7 +61,7 @@ export function createMissions() {
     arrive(state) {
       const s = step();
       if (!s) return null;
-      if (s.type === 'goto' || s.type === 'deliver' || s.type === 'steal' || s.type === 'escape') {
+      if (s.type === 'goto' || s.type === 'deliver' || s.type === 'steal' || s.type === 'escape' || s.type === 'ride') {
         return this.advance(state);
       }
       return null;

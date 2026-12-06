@@ -5,9 +5,10 @@
 // screenshots/ from beside this file to /output and writes
 // /output/dossier.json, the summary the judge reads, with the vendored
 // make.fun library. The game itself is an original top-down open-world
-// crime game — a city to explore on foot and by car, traffic and
-// pedestrians, cars to steal, a wanted level with police, five story
-// missions, combat, a HUD with a minimap, a start screen and a save.
+// crime game — a city and frontier to explore on foot, by car and on
+// horseback, traffic and pedestrians, cars to steal, horses to ride, a
+// wanted level with police, nine story missions, combat, a HUD with a
+// minimap, a start screen and a save.
 // Put 3 or 4 PNG or JPEG screenshots in screenshots/ (the first by name is
 // the cover) and run it. Authored in the recorded build session for
 // Sunset Bay: the entrypoint line below is the build's own, and every
