@@ -3,12 +3,29 @@
 // second. The city is a grid of roads with blocks of buildings, a park, a
 // beach and a marina; everything is generated from the seeded random, so the
 // same seed always builds the same bay.
-import { WORLD, ROADS_X, ROADS_Y, ROAD_WIDTH, PLAYER, CAR, WANTED, PALETTE, MISSIONS } from './config.js';
+import { WORLD, ROADS_X, ROADS_Y, ROAD_WIDTH, PLAYER, CAR, HORSE, WANTED, PALETTE, MISSIONS, TOWN_ROADS_X, TOWN_ROADS_Y, FRONTIER_ROADS, RIVER } from './config.js';
 import { createRandom, pick, range } from './random.js';
 import { createMissions } from './missions.js';
 
 export const EVENT_HIT = 1;
 export const EVENT_OVER = 2;
+
+// The river blocks movement except at its two bridges; collision is three
+// rects covering the band outside the bridge gaps.
+const RIVER_RECTS = (() => {
+  const rects = [];
+  let y = 0;
+  for (const b of RIVER.bridges) {
+    if (b.y0 > y) rects.push({ x: RIVER.x0, y, w: RIVER.x1 - RIVER.x0, h: b.y0 - y });
+    y = b.y1;
+  }
+  if (y < WORLD.height) rects.push({ x: RIVER.x0, y, w: RIVER.x1 - RIVER.x0, h: WORLD.height - y });
+  return rects;
+})();
+
+function collideRiver(p, r) {
+  for (const rect of RIVER_RECTS) resolveCircleRect(p, r, rect);
+}
 
 const COLLECT_SPOTS = [
   { x: 600, y: 600 },
@@ -57,6 +74,75 @@ export function createWorld(random) {
     return { buildings, trees };
   }
 
+  // Frontier Town, south of the city: smaller blocks, two low buildings each.
+  function buildTown() {
+    const buildings = [];
+    const trees = [];
+    for (let ix = 0; ix < TOWN_ROADS_X.length - 1; ix += 1) {
+      for (let iy = 0; iy < TOWN_ROADS_Y.length - 1; iy += 1) {
+        const x0 = TOWN_ROADS_X[ix] + ROAD_WIDTH / 2 + 14;
+        const y0 = TOWN_ROADS_Y[iy] + ROAD_WIDTH / 2 + 14;
+        const x1 = TOWN_ROADS_X[ix + 1] - ROAD_WIDTH / 2 - 14;
+        const y1 = TOWN_ROADS_Y[iy + 1] - ROAD_WIDTH / 2 - 14;
+        const bw = (x1 - x0) / 2 - 16;
+        const bh = (y1 - y0) / 2 - 16;
+        buildings.push({ x: x0 + 8, y: y0 + 8, w: bw, h: bh, color: pick(random, PALETTE.building), h: 20 + random() * 25 });
+        buildings.push({ x: x0 + bw + 24, y: y0 + bh + 24, w: bw, h: bh, color: pick(random, PALETTE.building), h: 20 + random() * 25 });
+        for (let t = 0; t < 2; t += 1) trees.push({ x: range(random, x0, x1), y: range(random, y0, y1), r: 10 + random() * 6 });
+      }
+    }
+    return { buildings, trees };
+  }
+
+  // Dusty Ranch out in the desert: a ranch house, a stable, a corral fence,
+  // and cacti scattered across the sand.
+  function buildRanch() {
+    const buildings = [
+      { x: 4300, y: 420, w: 180, h: 120, color: '#a67c52', h: 30 },
+      { x: 4600, y: 620, w: 260, h: 110, color: '#8a5a2b', h: 26 },
+    ];
+    const fences = [];
+    // Corral around the ranch horses, with a gate on the west side.
+    for (let x = 4580; x <= 4900; x += 40) {
+      fences.push({ x, y: 600, w: 36, h: 8 });
+      fences.push({ x, y: 820, w: 36, h: 8 });
+    }
+    for (let y = 600; y <= 820; y += 40) {
+      fences.push({ x: 4900, y, w: 8, h: 36 });
+    }
+    // Corral around the Frontier Town pinto, gate on the east side.
+    for (let x = 1500; x <= 1740; x += 40) {
+      fences.push({ x, y: 3700, w: 36, h: 8 });
+      fences.push({ x, y: 3900, w: 36, h: 8 });
+    }
+    for (let y = 3700; y <= 3900; y += 40) {
+      fences.push({ x: 1500, y, w: 8, h: 36 });
+    }
+    const cacti = [];
+    for (let i = 0; i < 46; i += 1) {
+      cacti.push({ x: range(random, 3500, 6300), y: range(random, 120, 2300), r: 10 + random() * 8 });
+    }
+    return { buildings, fences, cacti };
+  }
+
+  // Pine Forest in the south-west: a dense stand of trees.
+  function buildForest() {
+    const trees = [];
+    for (let t = 0; t < 90; t += 1) {
+      trees.push({ x: range(random, 100, 1500), y: range(random, 3600, 4700), r: 12 + random() * 10 });
+    }
+    return trees;
+  }
+
+  // Rolling hills in the south-east: big soft blobs, no collision.
+  function buildHills() {
+    const hills = [];
+    for (let i = 0; i < 12; i += 1) {
+      hills.push({ x: range(random, 4800, 6300), y: range(random, 3600, 4700), r: 90 + random() * 130 });
+    }
+    return hills;
+  }
+
   function makeCar(x, y, angle, kind, color) {
     return {
       x, y, angle, speed: 0, kind, color: color || pick(random, PALETTE.traffic),
@@ -71,7 +157,9 @@ export function createWorld(random) {
     for (let i = 0; i < count; i += 1) {
       const vertical = random() < 0.5;
       const road = vertical ? pick(random, ROADS_X) : pick(random, ROADS_Y);
-      const along = range(random, 100, vertical ? WORLD.height - 100 : WORLD.width - 100);
+      // Traffic stays on the city grid: vertical roads run y 0–2400,
+      // horizontal roads run x 0–3300 (up to the river).
+      const along = vertical ? range(random, 100, 2300) : range(random, 100, 3200);
       const angle = vertical ? (random() < 0.5 ? Math.PI / 2 : -Math.PI / 2) : (random() < 0.5 ? 0 : Math.PI);
       const car = makeCar(vertical ? road + (random() < 0.5 ? -22 : 22) : along, vertical ? along : road + (random() < 0.5 ? -22 : 22), angle, 'traffic');
       car.speed = CAR.trafficSpeed * (0.8 + random() * 0.4);
@@ -97,20 +185,33 @@ export function createWorld(random) {
 
   function reset() {
     const city = buildCity();
+    const town = buildTown();
+    const ranch = buildRanch();
     state = {
       time: 0,
       player: {
         x: 1000, y: 800, angle: -Math.PI / 2, speed: 0, health: PLAYER.health,
-        onFoot: true, car: null, shootCooldown: 0, punchCooldown: 0, invulnerable: 0,
+        onFoot: true, car: null, horse: null, shootCooldown: 0, punchCooldown: 0, invulnerable: 0,
       },
       cars: spawnTraffic(16),
+      horses: [
+        { x: 4650, y: 650, angle: 0.6, color: pick(random, PALETTE.horse) },
+        { x: 4750, y: 680, angle: -0.4, color: pick(random, PALETTE.horse) },
+        { x: 4700, y: 760, angle: 2.4, color: pick(random, PALETTE.horse) },
+        { x: 4800, y: 730, angle: 1.2, color: pick(random, PALETTE.horse) },
+        { x: 1620, y: 3800, angle: 0, color: '#f5f0e6' },
+      ],
+      bandit: null,
       peds: spawnPeds(26),
       police: [],
       bullets: [],
       particles: [],
       pickups: [],
-      buildings: city.buildings,
-      trees: city.trees,
+      buildings: [...city.buildings, ...town.buildings, ...ranch.buildings],
+      trees: [...city.trees, ...town.trees, ...buildForest()],
+      cacti: ranch.cacti,
+      fences: ranch.fences,
+      hills: buildHills(),
       wanted: 0,
       wantedTimer: 0,
       crimeTimer: 0,
@@ -124,7 +225,10 @@ export function createWorld(random) {
     const coupe = makeCar(2600, 2100, 0, 'parked', '#ffd23f');
     state.cars.push(coupe);
     for (let i = 0; i < 5; i += 1) {
-      state.cars.push(makeCar(range(random, 300, WORLD.width - 300), range(random, 300, WORLD.height - 300), random() * Math.PI * 2, 'parked'));
+      let px = range(random, 300, WORLD.width - 300);
+      // Never park a car in the river.
+      if (px > RIVER.x0 - 40 && px < RIVER.x1 + 40) px = px < (RIVER.x0 + RIVER.x1) / 2 ? RIVER.x0 - 80 : RIVER.x1 + 80;
+      state.cars.push(makeCar(px, range(random, 300, WORLD.height - 300), random() * Math.PI * 2, 'parked'));
     }
     missions.reset();
   }
@@ -154,8 +258,34 @@ export function createWorld(random) {
     return best;
   }
 
+  function nearestHorse(x, y, maxDist) {
+    let best = null;
+    let bestD = maxDist;
+    for (const horse of state.horses) {
+      if (horse === state.player.horse) continue;
+      const d = Math.hypot(horse.x - x, horse.y - y);
+      if (d < bestD) {
+        bestD = d;
+        best = horse;
+      }
+    }
+    return best;
+  }
+
   function enterCar() {
     const p = state.player;
+    if (p.horse) {
+      // Dismount: the horse stays where it stands.
+      const horse = p.horse;
+      p.horse = null;
+      p.onFoot = true;
+      p.x = horse.x + Math.cos(horse.angle + Math.PI / 2) * 40;
+      p.y = horse.y + Math.sin(horse.angle + Math.PI / 2) * 40;
+      p.angle = horse.angle;
+      p.speed = 0;
+      say('On foot. Press E near a horse to ride it.');
+      return 'dismount';
+    }
     if (!p.onFoot) {
       const car = p.car;
       p.car = null;
@@ -168,14 +298,27 @@ export function createWorld(random) {
       return 'exit';
     }
     const car = nearestCar(p.x, p.y, 70);
-    if (!car) return null;
-    p.car = car;
-    p.onFoot = false;
-    car.driver = false;
-    if (raiseWanted(1)) say('Car stolen! Wanted level up.');
-    const ev = missions.stolen(state);
-    if (ev) return ev.kind === 'mission' ? { kind: 'mission', reward: ev.reward, title: ev.title } : 'steal-step';
-    return 'enter';
+    const horse = nearestHorse(p.x, p.y, HORSE.mountRange);
+    // Whichever is closer wins: a parked car next to a horse must not
+    // steal the mount prompt from under the player.
+    if (horse && (!car || Math.hypot(horse.x - p.x, horse.y - p.y) < Math.hypot(car.x - p.x, car.y - p.y))) {
+      p.horse = horse;
+      p.onFoot = false;
+      p.angle = horse.angle;
+      p.speed = 0;
+      say('On horseback! Shift to gallop.');
+      return 'mount';
+    }
+    if (car) {
+      p.car = car;
+      p.onFoot = false;
+      car.driver = false;
+      if (raiseWanted(1)) say('Car stolen! Wanted level up.');
+      const ev = missions.stolen(state);
+      if (ev) return ev.kind === 'mission' ? { kind: 'mission', reward: ev.reward, title: ev.title } : 'steal-step';
+      return 'enter';
+    }
+    return null;
   }
 
   function shoot() {
@@ -222,8 +365,29 @@ export function createWorld(random) {
       p.x = Math.max(20, Math.min(WORLD.width - 20, p.x));
       p.y = Math.max(20, Math.min(WORLD.height - 20, p.y));
       for (const b of state.buildings) resolveCircleRect(p, PLAYER.radius, b);
+      collideRiver(p, PLAYER.radius);
       if (actions.shoot) shoot();
       if (actions.punch) punch();
+    } else if (p.horse) {
+      const horse = p.horse;
+      const speed = running ? HORSE.gallopSpeed : HORSE.speed;
+      const mx = axes.x;
+      const my = axes.y;
+      if (mx !== 0 || my !== 0) {
+        const len = Math.hypot(mx, my);
+        p.angle = Math.atan2(my / len, mx / len);
+        horse.angle = p.angle;
+        horse.x += (mx / len) * speed * dt;
+        horse.y += (my / len) * speed * dt;
+      }
+      horse.x = Math.max(20, Math.min(WORLD.width - 20, horse.x));
+      horse.y = Math.max(20, Math.min(WORLD.height - 20, horse.y));
+      for (const b of state.buildings) resolveCircleRect(horse, 16, b);
+      collideRiver(horse, 16);
+      p.x = horse.x;
+      p.y = horse.y;
+      p.angle = horse.angle;
+      p.speed = speed;
     } else if (p.car) {
       const car = p.car;
       const throttle = -axes.y;
@@ -237,6 +401,7 @@ export function createWorld(random) {
       car.x = Math.max(30, Math.min(WORLD.width - 30, car.x));
       car.y = Math.max(30, Math.min(WORLD.height - 30, car.y));
       for (const b of state.buildings) resolveCircleRect(car, 26, b);
+      collideRiver(car, 26);
       p.x = car.x;
       p.y = car.y;
       p.angle = car.angle;
@@ -261,10 +426,11 @@ export function createWorld(random) {
       }
       car.x += Math.cos(car.angle) * car.speed * dt;
       car.y += Math.sin(car.angle) * car.speed * dt;
-      if (car.x < 60 || car.x > WORLD.width - 60 || car.y < 60 || car.y > WORLD.height - 60) {
+      // Traffic stays in the city (x 0–3240, y 0–2340): turn around at its edge.
+      if (car.x < 60 || car.x > 3240 || car.y < 60 || car.y > 2340) {
         car.angle += Math.PI;
-        car.x = Math.max(60, Math.min(WORLD.width - 60, car.x));
-        car.y = Math.max(60, Math.min(WORLD.height - 60, car.y));
+        car.x = Math.max(60, Math.min(3240, car.x));
+        car.y = Math.max(60, Math.min(2340, car.y));
       }
       // Rear-end a car ahead: slow down.
       for (const other of state.cars) {
@@ -322,6 +488,7 @@ export function createWorld(random) {
       ped.x = Math.max(20, Math.min(WORLD.width - 20, ped.x));
       ped.y = Math.max(20, Math.min(WORLD.height - 20, ped.y));
       for (const b of state.buildings) resolveCircleRect(ped, 10, b);
+      collideRiver(ped, 10);
     }
   }
 
@@ -356,6 +523,7 @@ export function createWorld(random) {
       car.speed = Math.min(CAR.policeSpeed, car.speed + CAR.accel * dt);
       car.x += Math.cos(car.angle) * car.speed * dt;
       car.y += Math.sin(car.angle) * car.speed * dt;
+      collideRiver(car, 26);
       // A police car ramming the player hurts them (and their car).
       if (d < 46) {
         if (p.onFoot && p.invulnerable <= 0) {
@@ -433,10 +601,46 @@ export function createWorld(random) {
     if (!s) return [];
     const events = [];
     const p = state.player;
+    // No chase step current: the bandit is gone.
+    if (s.type !== 'chase' && state.bandit) state.bandit = null;
     if (s.type === 'goto' || s.type === 'deliver' || s.type === 'escape') {
       const d = Math.hypot(p.x - s.x, p.y - s.y);
       if (d < 80) {
         const ev = missions.arrive(state);
+        if (ev) events.push(ev);
+      }
+    } else if (s.type === 'ride') {
+      // Only counts on horseback.
+      if (p.horse && Math.hypot(p.x - s.x, p.y - s.y) < 80) {
+        const ev = missions.arrive(state);
+        if (ev) events.push(ev);
+      }
+    } else if (s.type === 'chase') {
+      if (!state.bandit) {
+        state.bandit = {
+          x: Math.max(3600, Math.min(6200, p.x + 600)),
+          y: Math.max(150, Math.min(2250, p.y)),
+          angle: 0,
+          color: '#3a3a3a',
+        };
+        say('The bandit fled east into the desert!');
+      }
+      const b = state.bandit;
+      // The bandit flees from the player, pinned inside the desert.
+      const dx = b.x - p.x;
+      const dy = b.y - p.y;
+      const d = Math.hypot(dx, dy) || 1;
+      b.angle = Math.atan2(dy, dx);
+      b.x += (dx / d) * 400 * dt;
+      b.y += (dy / d) * 400 * dt;
+      b.x = Math.max(3500, Math.min(6300, b.x));
+      b.y = Math.max(100, Math.min(2300, b.y));
+      // The marker follows the moving bandit.
+      s.x = b.x;
+      s.y = b.y;
+      if (d < 70) {
+        state.bandit = null;
+        const ev = missions.advance(state);
         if (ev) events.push(ev);
       }
     } else if (s.type === 'wanted') {

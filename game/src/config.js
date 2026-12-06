@@ -1,12 +1,34 @@
 // Sunset Bay: every tuning number, colour and story beat in one place.
-// Top-down open world, 3200 x 2400 world units; the renderer scales a 1280x720
+// Top-down open world, 6400 x 4800 world units; the renderer scales a 1280x720
 // logical view to the window, so no rule below depends on the screen size.
-export const WORLD = { width: 3200, height: 2400 };
+// The original bay city (x 0–3200, y 0–2400) is unchanged; the expansion
+// adds Frontier Town to the south and a desert frontier east of the river.
+export const WORLD = { width: 6400, height: 4800 };
 export const VIEW = { width: 1280, height: 720 };
 export const STEP = 1 / 60;
 export const ROAD_WIDTH = 96;
 export const ROADS_X = [200, 600, 1000, 1400, 1800, 2200, 2600, 3000];
 export const ROADS_Y = [200, 600, 1000, 1400, 1800, 2200];
+
+// Second town, south of the city (x 0–3200, y 2400–4800).
+export const TOWN_ROADS_X = [400, 1000, 1600, 2200, 2800];
+export const TOWN_ROADS_Y = [2800, 3400, 4000, 4600];
+// Dirt roads out east, past the river: one east–west track and one
+// north–south track through the desert.
+export const FRONTIER_ROADS = {
+  horizontal: { y: 900, x0: 3440, x1: 6400 },
+  vertical: { x: 4800, y0: 0, y1: 2400 },
+};
+// The river that splits the city and town (west) from the desert (east).
+// Two bridges cross it: y 1140–1260 and y 3540–3660.
+export const RIVER = {
+  x0: 3300,
+  x1: 3440,
+  bridges: [
+    { y0: 1140, y1: 1260 },
+    { y0: 3540, y1: 3660 },
+  ],
+};
 
 export const PLAYER = {
   radius: 14,
@@ -29,6 +51,13 @@ export const CAR = {
   turnRate: 2.6,
   trafficSpeed: 150,
   policeSpeed: 560,
+};
+
+// Horses: faster than running, slower than a car; Shift gallops.
+export const HORSE = {
+  speed: 420,
+  gallopSpeed: 480,
+  mountRange: 70,
 };
 
 export const WANTED = {
@@ -59,6 +88,14 @@ export const PALETTE = {
   policeLight: '#ff3b30',
   traffic: ['#c0392b', '#2980b9', '#27ae60', '#8e44ad', '#e67e22', '#ecf0f1', '#16a085'],
   ped: ['#f1c40f', '#e74c3c', '#3498db', '#9b59b6', '#1abc9c', '#fd79a8'],
+  horse: ['#8a5a2b', '#6b4423', '#a67c52', '#5a3a1a', '#f5f0e6'],
+  horseDark: '#4a2f16',
+  dirt: '#b98d4f',
+  desert: '#d9b878',
+  forestFloor: '#2f6b3a',
+  hill: '#8a7a5a',
+  cactus: '#2f7a3a',
+  fence: '#7a5a30',
   hud: '#10141b',
   text: '#eef1f5',
   muted: '#9aa3b2',
@@ -70,7 +107,9 @@ export const PALETTE = {
 export const FONT = 'system-ui, -apple-system, "Segoe UI", sans-serif';
 
 // The story: Mara Voss, a getaway driver new to Sunset Bay, takes jobs from
-// fixer Dana Cole. Five missions, in order; each pays cash and unlocks the next.
+// fixer Dana Cole. Nine missions, in order; each pays cash and unlocks the next.
+// The first five are the original bay jobs; the last four head out west to
+// Frontier Town, Dusty Ranch and the desert — on horseback where it counts.
 export const MISSIONS = [
   {
     id: 'first-ride',
@@ -121,6 +160,45 @@ export const MISSIONS = [
       { type: 'escape', text: 'Escape to the safehouse with the loot', x: 3000, y: 200, stars: 3 },
     ],
   },
+  {
+    id: 'horse-delivery',
+    title: 'Horse Delivery',
+    reward: 300,
+    briefing: 'Dana has a side job out west: the pinto in Frontier Town belongs at Dusty Ranch. Ride it there — no car, just you and the horse.',
+    steps: [
+      { type: 'goto', text: 'Find the pinto at the Frontier Town corral', x: 1600, y: 3800, onFootOk: true },
+      { type: 'ride', text: 'Ride the pinto to Dusty Ranch', x: 4700, y: 700 },
+    ],
+  },
+  {
+    id: 'bandit-chase',
+    title: 'Bandit Chase',
+    reward: 400,
+    briefing: 'A bandit on horseback robbed the Frontier Town bank and fled east into the desert. Run him down — you will need a horse or a car to catch him.',
+    steps: [
+      { type: 'chase', text: 'Run down the mounted bandit', x: 4200, y: 900 },
+    ],
+  },
+  {
+    id: 'frontier-delivery',
+    title: 'Frontier Delivery',
+    reward: 350,
+    briefing: 'A package for Frontier Town. Pick it up downtown, deliver it in 120 seconds.',
+    steps: [
+      { type: 'goto', text: 'Pick up the package downtown', x: 1400, y: 1000, onFootOk: true },
+      { type: 'deliver', text: 'Deliver the package to Frontier Town', x: 1200, y: 3200, time: 120 },
+    ],
+  },
+  {
+    id: 'desert-derby',
+    title: 'Desert Derby',
+    reward: 500,
+    briefing: 'The ranch hands bet you cannot beat the desert derby: from the ranch gate to the river bridge on horseback in 15 seconds.',
+    steps: [
+      { type: 'goto', text: 'Reach the ranch gate', x: 4400, y: 500, onFootOk: true },
+      { type: 'ride', text: 'Race to the river bridge on horseback (15s)', x: 3400, y: 1200, time: 15 },
+    ],
+  },
 ];
 
 export const DISTRICTS = [
@@ -129,4 +207,7 @@ export const DISTRICTS = [
   { name: 'Bay Bank', x: 1700, y: 1300, w: 200, h: 200 },
   { name: 'The Pier', x: 400, y: 2000, w: 400, h: 400 },
   { name: 'Safehouse', x: 2900, y: 100, w: 200, h: 200 },
+  { name: 'Frontier Town', x: 800, y: 3000, w: 800, h: 600 },
+  { name: 'Dusty Ranch', x: 4200, y: 400, w: 500, h: 200 },
+  { name: 'Pine Forest', x: 100, y: 3600, w: 800, h: 800 },
 ];
